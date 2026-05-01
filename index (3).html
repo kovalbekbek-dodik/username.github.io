@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Timing Engine | 天时引擎</title>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;400;600;700;900&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* ── RESET & ROOT ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --black:#050505;--black2:#0c0c0c;--black3:#141414;--black4:#1c1c1c;
+  --gold:#D4AF37;--gold2:#b8962c;--gold3:rgba(212,175,55,.15);--gold4:rgba(212,175,55,.06);
+  --steel:#4a5568;--steel2:#6b7280;--steel3:rgba(74,85,104,.25);
+  --white:#f2ede2;--white2:rgba(242,237,226,.65);--white3:rgba(242,237,226,.12);
+  --red:#991b1b;--red2:rgba(153,27,27,.12);
+  --green:#16a34a;
+}
+html{scroll-behavior:smooth;overflow-x:hidden}
+body{background:var(--black);color:var(--white);font-family:'Inter',sans-serif;font-weight:300;line-height:1;-webkit-font-smoothing:antialiased;overflow-x:hidden;cursor:crosshair}
+::-webkit-scrollbar{width:1px}
+::-webkit-scrollbar-thumb{background:var(--gold2)}
+
+/* ── GRAIN ── */
+body::after{content:'';position:fixed;inset:0;z-index:9000;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23f)' opacity='1'/%3E%3C/svg%3E");
+  opacity:.03;pointer-events:none}
+
+/* ── LOADING SCREEN ── */
+#loader{position:fixed;inset:0;background:var(--black);z-index:8000;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.75rem;
+  transition:opacity .7s ease,visibility .7s ease}
+#loader.done{opacity:0;visibility:hidden;pointer-events:none}
+.load-logo{font-family:'Unbounded',sans-serif;font-weight:900;font-size:1.5rem;
+  letter-spacing:.08em;color:var(--gold)}
+.load-bar{width:220px;height:1px;background:rgba(212,175,55,.15);overflow:hidden}
+.load-fill{height:100%;background:var(--gold);width:0;transition:width 2s cubic-bezier(.4,0,.2,1)}
+.load-msg{font-family:'IBM Plex Mono',monospace;font-size:.55rem;
+  color:var(--gold2);letter-spacing:.25em;text-transform:uppercase}
+
+/* ── NAV DOTS ── */
+#nav{position:fixed;right:1.25rem;top:50%;transform:translateY(-50%);
+  z-index:7000;display:flex;flex-direction:column;gap:.7rem}
+.dot{width:5px;height:5px;border:1px solid var(--steel);border-radius:50%;
+  cursor:pointer;transition:all .3s ease}
+.dot.on{background:var(--gold);border-color:var(--gold);
+  box-shadow:0 0 10px rgba(212,175,55,.5)}
+.dot:hover{border-color:var(--gold);transform:scale(1.6)}
+
+/* ── CORNERS ── */
+.C{position:absolute;width:28px;height:28px;z-index:10;pointer-events:none}
+.C.tl{top:1rem;left:1rem;border-top:1px solid var(--gold2);border-left:1px solid var(--gold2)}
+.C.tr{top:1rem;right:1rem;border-top:1px solid var(--gold2);border-right:1px solid var(--gold2)}
+.C.bl{bottom:1rem;left:1rem;border-bottom:1px solid var(--gold2);border-left:1px solid var(--gold2)}
+.C.br{bottom:1rem;right:1rem;border-bottom:1px solid var(--gold2);border-right:1px solid var(--gold2)}
+
+/* ── SECTIONS ── */
+section{min-height:100svh;padding:5.5rem 1.5rem 4rem;
+  position:relative;overflow:hidden;
+  display:flex;flex-direction:column;justify-content:center}
+@media(max-width:430px){section{padding:5rem 1.25rem 3.5rem}}
+
+/* ── SHARED ANIM ── */
+.fade{opacity:0;transform:translateY(16px);transition:opacity .65s ease,transform .65s ease}
+.fade.in{opacity:1;transform:translateY(0)}
+.fade.d1{transition-delay:.1s}.fade.d2{transition-delay:.2s}
+.fade.d3{transition-delay:.3s}.fade.d4{transition-delay:.4s}
+.fade.d5{transition-delay:.5s}.fade.d6{transition-delay:.6s}
+
+/* ── SECTION LABEL ── */
+.slabel{font-family:'IBM Plex Mono',monospace;font-size:.52rem;
+  color:var(--gold2);letter-spacing:.3em;text-transform:uppercase;
+  display:flex;align-items:center;gap:.75rem;margin-bottom:1.5rem}
+.slabel::after{content:'';flex:1;height:1px;
+  background:linear-gradient(90deg,var(--gold2),transparent)}
+
+/* ── SECTION TITLE ── */
+.stitle{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:clamp(1.6rem,5.5vw,2.8rem);line-height:1.05;
+  letter-spacing:-.02em;margin-bottom:1.25rem}
+.sbody{font-size:.875rem;color:var(--white2);line-height:1.8;max-width:440px}
+
+/* ══════════════════════════════════════
+   SECTION 0 — HERO
+══════════════════════════════════════ */
+#s0{background:var(--black);align-items:flex-start}
+
+.hero-logo-wrap{display:flex;justify-content:center;margin-bottom:1.5rem;
+  opacity:0;animation:fadeUp .8s ease .1s forwards}
+.hero-logo-img{width:160px;height:160px;object-fit:contain;
+  filter:drop-shadow(0 0 24px rgba(212,175,55,.35));
+  border-radius:50%}
+@media(max-width:430px){.hero-logo-img{width:130px;height:130px}}
+.hero-glyph-row{display:flex;align-items:center;gap:1rem;margin-bottom:1.75rem;
+  opacity:0;animation:fadeUp .8s ease .2s forwards}
+.hero-glyph{font-size:3.2rem;line-height:1;color:var(--gold);
+  font-family:serif;text-shadow:0 0 40px rgba(212,175,55,.3)}
+.hero-glyph-label{display:flex;flex-direction:column;gap:.25rem;
+  padding-left:1rem;border-left:1px solid rgba(212,175,55,.25)}
+.hero-glyph-name{font-family:'Unbounded',sans-serif;font-size:.7rem;
+  font-weight:600;color:var(--gold);letter-spacing:.08em}
+.hero-glyph-sys{font-family:'IBM Plex Mono',monospace;font-size:.5rem;
+  color:var(--gold2);letter-spacing:.18em;text-transform:uppercase}
+.hero-motto{margin-top:1.5rem;margin-bottom:.25rem;
+  opacity:0;animation:fadeUp .8s ease .62s forwards}
+.hero-motto-line{display:block;font-family:'Unbounded',sans-serif;
+  font-size:clamp(.85rem,3vw,1.25rem);font-weight:300;
+  color:var(--white2);letter-spacing:.04em;line-height:1.6}
+.hero-motto-line.accent{color:var(--gold);font-weight:600;
+  font-size:clamp(1rem,3.5vw,1.5rem)}
+.hero-stat-div{width:1px;background:rgba(212,175,55,.15);align-self:stretch;margin:0 .25rem}
+.hero-stat-item{display:flex;flex-direction:column;gap:.2rem}
+.hero-cols{display:flex;flex-direction:column;gap:.7rem;margin-top:2.25rem;
+  opacity:0;animation:fadeUp .8s ease .85s forwards}
+.hero-col{display:flex;align-items:flex-start;gap:.9rem;
+  padding:.9rem 1rem;border:1px solid rgba(212,175,55,.1);
+  background:rgba(212,175,55,.03);
+  transition:border-color .3s ease}
+.hero-col:hover{border-color:rgba(212,175,55,.28)}
+.hcol-icon{width:32px;height:32px;flex-shrink:0;
+  border:1px solid rgba(212,175,55,.2);
+  display:flex;align-items:center;justify-content:center;
+  color:var(--gold);margin-top:.1rem}
+.hcol-title{font-family:'Unbounded',sans-serif;font-weight:600;
+  font-size:.75rem;color:var(--white);margin-bottom:.3rem;letter-spacing:.02em}
+.hcol-desc{font-size:.72rem;color:var(--white2);line-height:1.6}
+.hero-bg{position:absolute;inset:0;z-index:0;
+  background:radial-gradient(ellipse 65% 45% at 85% 15%,rgba(212,175,55,.07) 0%,transparent 55%),radial-gradient(ellipse 45% 65% at 5% 90%,rgba(74,85,104,.07) 0%,transparent 55%)}
+.hero-grid{position:absolute;inset:0;z-index:0;
+  background-image:linear-gradient(rgba(212,175,55,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(212,175,55,.035) 1px,transparent 1px);
+  background-size:56px 56px;
+  -webkit-mask-image:radial-gradient(ellipse 90% 90% at 50% 50%,black 20%,transparent 90%);
+  mask-image:radial-gradient(ellipse 90% 90% at 50% 50%,black 20%,transparent 90%)}
+.hero-inner{position:relative;z-index:1;width:100%}
+
+.hero-tag{font-family:'IBM Plex Mono',monospace;font-size:.57rem;
+  color:var(--gold2);letter-spacing:.28em;text-transform:uppercase;
+  margin-bottom:2rem;display:flex;align-items:center;gap:.8rem;
+  opacity:0;animation:fadeUp .8s ease .25s forwards}
+.hero-tag::before{content:'';width:18px;height:1px;background:var(--gold2);flex-shrink:0}
+
+.hero-title{font-family:'Unbounded',sans-serif;font-weight:900;
+  font-size:clamp(2.8rem,11vw,7rem);line-height:.85;letter-spacing:-.025em;
+  opacity:0;animation:fadeUp .8s ease .45s forwards}
+.hero-title .pipe{color:var(--gold);font-weight:300;margin:0 .08em}
+.hero-title .sub{display:block;font-size:.38em;font-weight:300;
+  color:var(--gold);letter-spacing:.3em;margin-top:.6em}
+
+.hero-desc{margin-top:1.75rem;font-size:.875rem;color:var(--white2);
+  line-height:1.75;max-width:340px;
+  opacity:0;animation:fadeUp .8s ease .65s forwards}
+
+.hero-stats{display:flex;gap:2.25rem;margin-top:2.5rem;flex-wrap:wrap;
+  opacity:0;animation:fadeUp .8s ease .85s forwards}
+.stat-val{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:1.6rem;color:var(--gold);line-height:1}
+.stat-key{font-family:'IBM Plex Mono',monospace;font-size:.48rem;
+  color:var(--steel2);letter-spacing:.18em;text-transform:uppercase;margin-top:.2rem}
+
+.hero-cta{margin-top:2.75rem;display:flex;flex-wrap:wrap;gap:.85rem;
+  opacity:0;animation:fadeUp .8s ease 1.05s forwards}
+
+.btn-gold{display:inline-flex;align-items:center;gap:.7rem;
+  padding:.875rem 1.75rem;background:transparent;
+  border:1px solid var(--gold);color:var(--gold);
+  font-family:'IBM Plex Mono',monospace;font-size:.68rem;
+  letter-spacing:.2em;text-transform:uppercase;cursor:pointer;
+  text-decoration:none;position:relative;overflow:hidden;transition:color .3s ease}
+.btn-gold::before{content:'';position:absolute;left:0;top:0;
+  width:0;height:100%;background:var(--gold);
+  transition:width .32s ease;z-index:0}
+.btn-gold:hover::before{width:100%}
+.btn-gold:hover{color:var(--black)}
+.btn-gold > *{position:relative;z-index:1}
+
+.btn-outline{display:inline-flex;align-items:center;gap:.6rem;
+  padding:.875rem 1.4rem;background:transparent;
+  border:1px solid rgba(212,175,55,.22);color:var(--white2);
+  font-family:'IBM Plex Mono',monospace;font-size:.68rem;
+  letter-spacing:.18em;text-transform:uppercase;cursor:pointer;
+  text-decoration:none;transition:all .3s ease}
+.btn-outline:hover{border-color:var(--gold);color:var(--gold)}
+
+/* TICKER */
+.ticker-wrap{position:absolute;bottom:0;left:0;right:0;
+  border-top:1px solid rgba(212,175,55,.08);
+  padding:.6rem 0;background:rgba(5,5,5,.85);overflow:hidden;z-index:5}
+.ticker{display:flex;white-space:nowrap;animation:ticker 28s linear infinite}
+.ticker-item{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:var(--gold2);letter-spacing:.18em;text-transform:uppercase;padding:0 2rem}
+.ticker-item::before{content:'◆  ';color:var(--gold)}
+
+/* ══════════════════════════════════════
+   SECTION 1 — WHO I AM
+══════════════════════════════════════ */
+#s1{background:var(--black2)}
+.s1-bg{position:absolute;inset:0;
+  background:radial-gradient(ellipse 55% 60% at 105% 50%,rgba(212,175,55,.05),transparent 55%)}
+
+.archetype{margin-top:2rem;border:1px solid rgba(212,175,55,.18);
+  padding:1.5rem;position:relative;
+  background:linear-gradient(135deg,var(--gold4),transparent)}
+.archetype::before{content:'戊';position:absolute;right:1.25rem;top:-1rem;
+  font-size:6rem;line-height:1;color:rgba(212,175,55,.04);pointer-events:none}
+.arch-label{font-family:'IBM Plex Mono',monospace;font-size:.56rem;
+  color:var(--gold);letter-spacing:.22em;text-transform:uppercase;margin-bottom:.4rem}
+.arch-name{font-family:'Unbounded',sans-serif;font-weight:700;font-size:1.15rem;
+  line-height:1.2;margin-bottom:.85rem}
+.arch-desc{font-size:.8rem;color:var(--white2);line-height:1.7}
+.tags{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:1.25rem}
+.tag{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  letter-spacing:.1em;text-transform:uppercase;
+  padding:.26rem .6rem;border:1px solid var(--steel3);color:var(--steel2)}
+.tag.g{color:var(--gold);border-color:rgba(212,175,55,.28)}
+
+.risk-list{margin-top:1.75rem;display:flex;flex-direction:column;gap:.65rem}
+.risk-item{display:flex;align-items:flex-start;gap:.9rem;
+  padding:.9rem 1rem;border-left:2px solid rgba(153,27,27,.45);
+  background:var(--red2)}
+.risk-code{font-family:'IBM Plex Mono',monospace;font-size:.58rem;
+  color:var(--gold);min-width:38px;padding-top:.05rem}
+.risk-body{}
+.risk-cat{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:#ef4444;letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:.2rem}
+.risk-text{font-size:.78rem;color:var(--white2);line-height:1.6}
+
+/* ══════════════════════════════════════
+   SECTION 2 — TECHNOLOGY
+══════════════════════════════════════ */
+#s2{background:var(--black)}
+.s2-bg{position:absolute;inset:0;
+  background:radial-gradient(ellipse 75% 35% at 50% 0%,rgba(212,175,55,.04),transparent 65%)}
+
+.cards{display:flex;flex-direction:column;gap:.85rem;margin-top:1.75rem}
+.card{border:1px solid rgba(212,175,55,.1);padding:1.35rem;
+  position:relative;overflow:hidden;cursor:pointer;
+  background:rgba(255,255,255,.01);
+  transition:border-color .3s ease,background .3s ease}
+.card::before{content:'';position:absolute;left:0;top:0;bottom:0;
+  width:2px;background:var(--gold);transform:scaleY(0);
+  transform-origin:bottom;transition:transform .35s ease}
+.card:hover{border-color:rgba(212,175,55,.32);background:var(--gold4)}
+.card:hover::before{transform:scaleY(1)}
+.card-inner{display:flex;gap:1.1rem;align-items:flex-start}
+.card-icon{width:40px;height:40px;flex-shrink:0;
+  border:1px solid rgba(212,175,55,.18);
+  display:flex;align-items:center;justify-content:center;color:var(--gold)}
+.card-body{}
+.card-num{font-family:'IBM Plex Mono',monospace;font-size:.48rem;
+  color:var(--gold2);letter-spacing:.22em;text-transform:uppercase;margin-bottom:.35rem}
+.card-title{font-family:'Unbounded',sans-serif;font-weight:600;
+  font-size:.9rem;margin-bottom:.45rem;line-height:1.15}
+.card-desc{font-size:.76rem;color:var(--white2);line-height:1.65}
+.card-meta{display:flex;gap:1.1rem;margin-top:.7rem}
+.card-param{font-family:'IBM Plex Mono',monospace;font-size:.52rem;color:var(--gold2);letter-spacing:.08em}
+.card-param strong{color:var(--gold);font-family:'Unbounded',sans-serif;font-size:.82rem;display:block}
+
+/* ══════════════════════════════════════
+   SECTION 3 — CASE 2025
+══════════════════════════════════════ */
+#s3{background:var(--black2)}
+.year-bg{font-family:'Unbounded',sans-serif;font-weight:900;
+  font-size:clamp(5rem,22vw,10rem);color:var(--white3);
+  line-height:.82;letter-spacing:-.06em;margin-bottom:-1.1rem;
+  user-select:none;pointer-events:none}
+.forecast{border:1px solid rgba(212,175,55,.18);padding:1.4rem;
+  background:linear-gradient(135deg,rgba(212,175,55,.06),var(--gold4))}
+.forecast-head{display:flex;align-items:flex-start;gap:.9rem;margin-bottom:.9rem}
+.forecast-glyph{font-size:2rem;filter:sepia(1) saturate(4) hue-rotate(8deg);line-height:1}
+.forecast-meta{}
+.forecast-title{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:.9rem;line-height:1.2;margin-bottom:.3rem}
+.forecast-sub{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:var(--gold2);letter-spacing:.16em;text-transform:uppercase}
+.forecast-text{font-size:.8rem;color:var(--white2);line-height:1.75}
+.fire-block{margin-top:1.1rem;padding:.9rem 1rem;
+  border-left:2px solid #dc2626;background:rgba(220,38,38,.06)}
+.fire-title{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:#f87171;letter-spacing:.2em;text-transform:uppercase;margin-bottom:.45rem}
+.fire-text{font-size:.76rem;color:var(--white2);line-height:1.65}
+
+/* ══════════════════════════════════════
+   SECTION 4 — EXPRESS TEST
+══════════════════════════════════════ */
+#s4{background:var(--black)}
+.s4-bg{position:absolute;inset:0;
+  background:radial-gradient(ellipse 55% 55% at 50% 55%,rgba(212,175,55,.04),transparent 65%)}
+.test-wrap{position:relative;z-index:1;max-width:500px}
+.field-label{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:var(--gold2);letter-spacing:.22em;text-transform:uppercase;
+  display:block;margin-bottom:.55rem}
+.field-input{width:100%;background:transparent;border:none;
+  border-bottom:1px solid rgba(212,175,55,.28);
+  color:var(--white);font-family:'IBM Plex Mono',monospace;font-size:.95rem;
+  padding:.7rem 0;outline:none;letter-spacing:.05em;
+  transition:border-color .3s ease;margin-bottom:1.35rem}
+.field-input:focus{border-color:var(--gold)}
+.field-input::placeholder{color:var(--steel)}
+.btn-scan{display:flex;align-items:center;justify-content:center;gap:.7rem;
+  width:100%;padding:1.05rem 2rem;background:var(--gold);border:none;
+  color:var(--black);font-family:'IBM Plex Mono',monospace;font-size:.68rem;
+  font-weight:500;letter-spacing:.22em;text-transform:uppercase;
+  cursor:pointer;transition:background .3s ease}
+.btn-scan:hover{background:var(--white)}
+.btn-scan:disabled{opacity:.45;cursor:not-allowed}
+
+/* REPORT */
+.report{display:none;margin-top:1.75rem;border:1px solid rgba(212,175,55,.18)}
+.report.open{display:block}
+.report-head{display:flex;align-items:center;justify-content:space-between;
+  padding:.8rem 1.1rem;border-bottom:1px solid rgba(212,175,55,.12);
+  background:var(--gold4)}
+.r-head-title{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:var(--gold);letter-spacing:.22em;text-transform:uppercase}
+.r-head-status{font-family:'IBM Plex Mono',monospace;font-size:.5rem;
+  color:var(--green);letter-spacing:.12em}
+.report-body{padding:1.1rem}
+.r-row{display:flex;justify-content:space-between;align-items:baseline;
+  padding:.42rem 0;border-bottom:1px solid rgba(255,255,255,.03);
+  font-family:'IBM Plex Mono',monospace;font-size:.64rem;
+  opacity:0;transform:translateX(-6px);transition:all .28s ease}
+.r-row.show{opacity:1;transform:translateX(0)}
+.r-key{color:var(--steel2)}
+.r-val{color:var(--gold);text-align:right;max-width:56%}
+.r-val.danger{color:#f87171}
+.r-val.good{color:#4ade80}
+.verdict{margin-top:1.1rem;padding:.9rem 1rem;
+  border-left:2px solid var(--gold);background:var(--gold4);
+  font-size:.76rem;color:var(--white2);line-height:1.7;
+  opacity:0;transition:opacity .5s ease 1.6s}
+.verdict.show{opacity:1}
+.verdict strong{color:var(--gold);font-family:'Unbounded',sans-serif;
+  font-size:.68rem;display:block;margin-bottom:.45rem}
+.report-hook{display:flex;align-items:center;justify-content:space-between;
+  gap:.75rem;margin-top:.9rem;padding:.85rem 1rem;
+  background:rgba(212,175,55,.06);border:1px solid rgba(212,175,55,.18);
+  opacity:0;transition:opacity .5s ease 2.1s}
+.report-hook.show{opacity:1}
+.hook-text{font-size:.72rem;color:var(--white2);line-height:1.5;flex:1}
+.hook-text strong{color:var(--gold);font-family:'IBM Plex Mono',monospace;
+  font-size:.54rem;letter-spacing:.12em;text-transform:uppercase;display:block;margin-bottom:.2rem}
+.hook-btn{flex-shrink:0;display:inline-flex;align-items:center;
+  padding:.55rem 1rem;background:var(--gold);color:var(--black);
+  font-family:'IBM Plex Mono',monospace;font-size:.58rem;
+  font-weight:500;letter-spacing:.15em;text-transform:uppercase;
+  text-decoration:none;white-space:nowrap;transition:background .3s ease}
+.hook-btn:hover{background:var(--white)}
+
+/* ══════════════════════════════════════
+   SECTION 5 — FREE CONSULT
+══════════════════════════════════════ */
+#s5{background:var(--black2)}
+.s5-bg{position:absolute;inset:0;
+  background:radial-gradient(ellipse 70% 55% at 50% 65%,rgba(212,175,55,.055),transparent 68%)}
+.free-badge{display:inline-flex;align-items:center;gap:.6rem;
+  border:1px solid rgba(212,175,55,.35);padding:.38rem .9rem;margin-bottom:1.4rem}
+.badge-dot{width:7px;height:7px;background:#22c55e;
+  border-radius:50%;animation:pulse 2s ease infinite}
+.badge-txt{font-family:'IBM Plex Mono',monospace;font-size:.54rem;
+  color:var(--gold);letter-spacing:.22em;text-transform:uppercase}
+.free-title{font-family:'Unbounded',sans-serif;font-weight:900;
+  font-size:clamp(1.7rem,6vw,3rem);line-height:1.02;
+  letter-spacing:-.025em;margin-bottom:.8rem}
+.free-title em{color:var(--gold);font-style:normal}
+.free-sub{font-size:.85rem;color:var(--white2);line-height:1.8;
+  max-width:390px;margin-bottom:1.75rem}
+
+/* SLOTS */
+.slots-row{display:flex;align-items:center;gap:.9rem;margin-bottom:1.75rem}
+.slots-bar{flex:1;max-width:160px;height:3px;
+  background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden}
+.slots-fill{height:100%;border-radius:2px;
+  background:linear-gradient(90deg,#22c55e,var(--gold));width:22%}
+.slots-txt{font-family:'IBM Plex Mono',monospace;font-size:.56rem;
+  color:var(--steel2);letter-spacing:.1em}
+.slots-txt b{color:var(--gold)}
+
+/* WHAT YOU GET */
+.gives{display:flex;flex-direction:column;gap:.7rem;margin-bottom:1.75rem}
+.give-item{display:flex;align-items:flex-start;gap:.9rem;
+  padding:.9rem 1rem;border:1px solid rgba(212,175,55,.1);
+  background:var(--gold4);transition:border-color .3s ease}
+.give-item:hover{border-color:rgba(212,175,55,.28)}
+.give-num{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:1.4rem;color:rgba(212,175,55,.2);min-width:28px;line-height:1}
+.give-body{}
+.give-title{font-family:'IBM Plex Mono',monospace;font-size:.58rem;
+  color:var(--gold);letter-spacing:.12em;text-transform:uppercase;margin-bottom:.22rem}
+.give-desc{font-size:.77rem;color:var(--white2);line-height:1.6}
+
+.fine-print{font-family:'IBM Plex Mono',monospace;font-size:.5rem;
+  color:var(--steel);letter-spacing:.12em;text-transform:uppercase;
+  margin-bottom:1.25rem}
+
+.btn-cta-main{display:flex;align-items:center;justify-content:center;gap:.75rem;
+  width:100%;padding:1.1rem 2rem;background:var(--gold);border:none;
+  color:var(--black);font-family:'IBM Plex Mono',monospace;font-size:.7rem;
+  font-weight:500;letter-spacing:.22em;text-transform:uppercase;
+  text-decoration:none;cursor:pointer;
+  position:relative;overflow:hidden;transition:background .3s ease}
+.btn-cta-main:hover{background:var(--white)}
+.cta-shine{position:absolute;top:0;left:-120%;width:55%;height:100%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);
+  animation:shine 3.5s ease-in-out infinite}
+
+.trust-row{display:flex;flex-wrap:wrap;gap:1.25rem;margin-top:1.35rem}
+.trust-item{display:flex;align-items:center;gap:.45rem;
+  font-size:.7rem;color:var(--steel2)}
+.trust-item svg{color:var(--gold);flex-shrink:0}
+
+/* ══════════════════════════════════════
+   SECTION 6 — CONTACT
+══════════════════════════════════════ */
+#s6{background:var(--black);align-items:center;text-align:center;min-height:65svh}
+.contact-glyph{font-size:3.75rem;margin-bottom:1.25rem;
+  display:block;opacity:0;transition:opacity .7s ease}
+.contact-glyph.in{opacity:1}
+.contact-title{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:clamp(1.5rem,6vw,2.5rem);line-height:1.08;
+  margin-bottom:.7rem;opacity:0;transition:opacity .7s ease .12s}
+.contact-title.in{opacity:1}
+.contact-sub{font-size:.82rem;color:var(--white2);line-height:1.75;
+  max-width:300px;margin:0 auto 2.25rem;
+  opacity:0;transition:opacity .7s ease .24s}
+.contact-sub.in{opacity:1}
+.btn-tg{display:inline-flex;align-items:center;gap:.75rem;
+  padding:1.1rem 2.25rem;background:var(--gold);color:var(--black);
+  font-family:'IBM Plex Mono',monospace;font-size:.7rem;font-weight:500;
+  letter-spacing:.22em;text-transform:uppercase;text-decoration:none;
+  transition:background .3s ease;
+  opacity:0;transition:opacity .7s ease .36s,background .3s ease}
+.btn-tg.in{opacity:1}
+.btn-tg:hover{background:var(--white)}
+
+.contact-codes{display:flex;justify-content:center;gap:2.25rem;
+  margin-top:2.75rem;opacity:0;transition:opacity .7s ease .48s}
+.contact-codes.in{opacity:1}
+.code-group{display:flex;flex-direction:column;align-items:center;gap:.22rem}
+.code-val{font-family:'Unbounded',sans-serif;font-weight:700;
+  font-size:1.35rem;color:var(--gold)}
+.code-key{font-family:'IBM Plex Mono',monospace;font-size:.46rem;
+  color:var(--steel2);letter-spacing:.18em;text-transform:uppercase}
+.footer{position:absolute;bottom:1.25rem;left:50%;transform:translateX(-50%);
+  font-family:'IBM Plex Mono',monospace;font-size:.43rem;
+  color:rgba(212,175,55,.16);letter-spacing:.22em;white-space:nowrap}
+
+/* ══════════════════════════════════════
+   SCAN FLASH
+══════════════════════════════════════ */
+#scan-flash{position:fixed;inset:0;z-index:6000;pointer-events:none;display:none}
+#scan-flash.go{display:block}
+.scan-line{position:absolute;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--gold),transparent);
+  box-shadow:0 0 14px var(--gold);
+  animation:scanMove 1s ease-in-out}
+
+/* ══════════════════════════════════════
+   KEYFRAMES
+══════════════════════════════════════ */
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ticker{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.35)}}
+@keyframes shine{0%{left:-120%}60%,100%{left:140%}}
+@keyframes scanMove{from{top:-2px}to{top:100%}}
+</style>
+</head>
+<body>
+
+<!-- ── LOADER ── -->
+<div id="loader">
+  <div class="load-logo">天时引擎</div>
+  <div class="load-bar"><div class="load-fill" id="loadFill"></div></div>
+  <div class="load-msg" id="loadMsg">инициализация протокола...</div>
+</div>
+
+<!-- ── SCAN FLASH ── -->
+<div id="scan-flash"><div class="scan-line"></div></div>
+
+<!-- ── NAV DOTS ── -->
+<nav id="nav">
+  <div class="dot on"  onclick="scrollTo(0)"></div>
+  <div class="dot"     onclick="scrollTo(1)"></div>
+  <div class="dot"     onclick="scrollTo(2)"></div>
+  <div class="dot"     onclick="scrollTo(3)"></div>
+  <div class="dot"     onclick="scrollTo(4)"></div>
+  <div class="dot"     onclick="scrollTo(5)"></div>
+  <div class="dot"     onclick="scrollTo(6)"></div>
+</nav>
+
+<!-- ══ HERO ══ -->
+<section id="s0">
+  <div class="hero-bg"></div><div class="hero-grid"></div>
+  <div class="C tl"></div><div class="C tr"></div><div class="C bl"></div><div class="C br"></div>
+  <div class="hero-inner">
+    <div class="hero-tag">Timing Engine · Ба-цзы · Ци Мэнь · Фэн-шуй</div>
+
+    <!-- HERO: центральный элемент — иероглиф + заголовок -->
+<div class="hero-glyph-row">
+      <span class="hero-glyph">戊</span>
+      <div class="hero-glyph-label">
+        <span class="hero-glyph-name">Янская Земля</span>
+        <span class="hero-glyph-sys">Ба-цзы · Архетип аналитика</span>
+      </div>
+    </div>
+
+    <h1 class="hero-title">
+      TIMING ENGINE<span class="pipe">|</span>
+      <span class="sub">天时引擎</span>
+    </h1>
+
+    <div class="hero-motto">
+      <span class="hero-motto-line">Бизнес — это код.</span>
+      <span class="hero-motto-line accent">Я его читаю.</span>
+    </div>
+
+    <p class="hero-desc">Китайская метафизика как точный инструмент.<br>Для тех, кто принимает решения — и платит за ошибки.</p>
+
+    <!-- 3 СИЛЬНЫЕ КОЛОНКИ -->
+    <div class="hero-cols">
+      <div class="hero-col">
+        <div class="hcol-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </div>
+        <div class="hcol-title">Мастер Ба-цзы</div>
+        <div class="hcol-desc">Обучение у ведущих практиков Гонконга. Школа классической китайской метафизики — без упрощений и новодела.</div>
+      </div>
+      <div class="hero-col">
+        <div class="hcol-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        </div>
+        <div class="hcol-title">Ци Мэнь Дунь Цзя</div>
+        <div class="hcol-desc">Стратегическое прогнозирование высшего уровня. Тайминг сделок, кризисов и возможностей — с точностью до месяца.</div>
+      </div>
+      <div class="hero-col">
+        <div class="hcol-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        </div>
+        <div class="hcol-title">Бизнес-аудит</div>
+        <div class="hcol-desc">HR-безопасность, финансовые циклы, партнёрские риски. Метафизика как рентген — видит то, что скрыто от обычного взгляда.</div>
+      </div>
+    </div>
+
+    <div class="hero-cta">
+      <button class="btn-gold" onclick="scrollTo(4)">
+        <span>Начать аудит</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <button class="btn-outline" onclick="scrollTo(5)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        Бесплатная сессия
+      </button>
+    </div>
+  </div>
+  <div class="ticker-wrap">
+    <div class="ticker">
+      <span class="ticker-item">Янская Земля на Тигре</span>
+      <span class="ticker-item">7-й Убийца — главный драйвер</span>
+      <span class="ticker-item">Хранилище активировано</span>
+      <span class="ticker-item">Год Огненной Лошади · 丙午</span>
+      <span class="ticker-item">Ци Мэнь Дунь Цзя</span>
+      <span class="ticker-item">HR-рентген · Финансовый тайминг</span>
+      <span class="ticker-item">Янская Земля на Тигре</span>
+      <span class="ticker-item">7-й Убийца — главный драйвер</span>
+      <span class="ticker-item">Хранилище активировано</span>
+      <span class="ticker-item">Год Огненной Лошади · 丙午</span>
+      <span class="ticker-item">Ци Мэнь Дунь Цзя</span>
+      <span class="ticker-item">HR-рентген · Финансовый тайминг</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══ WHO I AM ══ -->
+<section id="s1">
+  <div class="s1-bg"></div>
+  <div class="C tl"></div><div class="C tr"></div>
+  <div class="slabel fade">// 01 · Профиль аналитика</div>
+  <h2 class="stitle fade d1">Гора видит<br>всё поле боя</h2>
+  <p class="sbody fade d2">Не ясновидящий. Не коуч. Аналитик-стратег с инструментом, которого нет у конкурентов. Ба-цзы — прикладная система прогнозирования, проверенная тысячелетиями. Я применяю её к живым бизнесам.</p>
+  <div class="archetype fade d3">
+    <div class="arch-label">Архетип · Ба-цзы</div>
+    <div class="arch-name">Янская Земля (戊) стоит на Тигре (寅)</div>
+    <div class="arch-desc">Неподвижная гора, под которой бежит тигр. Внешняя монолитность — внутри непрерывное движение. Такие люди видят скрытое раньше всех и называют его вслух, когда другие ещё молчат.</div>
+    <div class="tags">
+      <span class="tag g">7-й Убийца (七殺)</span>
+      <span class="tag g">Хранилище (戊庫)</span>
+      <span class="tag">Ян стихия</span>
+      <span class="tag">Стратег</span>
+      <span class="tag">Ци-анализ</span>
+      <span class="tag">Гора</span>
+    </div>
+  </div>
+  <div class="risk-list fade d4">
+    <div class="risk-item">
+      <div class="risk-code">HR·01</div>
+      <div class="risk-body">
+        <span class="risk-cat">Воровство · Саботаж</span>
+        <span class="risk-text">Определяю профиль человека с риском саботажа до его найма. По дате рождения — не по резюме и не по интуиции.</span>
+      </div>
+    </div>
+    <div class="risk-item">
+      <div class="risk-code">FIN·02</div>
+      <div class="risk-body">
+        <span class="risk-cat">Финансовые дыры</span>
+        <span class="risk-text">Нахожу периоды уязвимости денежного потока через цикличность Ба-цзы. Убытки приходят по расписанию — нужно его знать.</span>
+      </div>
+    </div>
+    <div class="risk-item">
+      <div class="risk-code">STR·03</div>
+      <div class="risk-body">
+        <span class="risk-cat">Некомпетентность</span>
+        <span class="risk-text">Реальные ресурсы человека и его самооценка часто не совпадают. Этот разрыв — главный скрытый риск для любого бизнеса.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ TECHNOLOGY ══ -->
+<section id="s2">
+  <div class="s2-bg"></div>
+  <div class="C tl"></div><div class="C tr"></div>
+  <div style="position:relative;z-index:1">
+    <div class="slabel fade">// 02 · Технология</div>
+    <h2 class="stitle fade d1">Три<br>инструмента</h2>
+    <p class="sbody fade d2">Каждый — отдельная система. Вместе — полный рентген бизнеса и судьбы.</p>
+    <div class="cards">
+      <div class="card fade d3">
+        <div class="card-inner">
+          <div class="card-icon">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v3l2 2"/></svg>
+          </div>
+          <div class="card-body">
+            <div class="card-num">// инструмент 01</div>
+            <div class="card-title">HR-Рентген</div>
+            <div class="card-desc">Анализирую кандидата или действующего сотрудника по дате рождения. Тип личности, скрытые риски и совместимость с командой — через Ба-цзы + Ци Мэнь.</div>
+            <div class="card-meta">
+              <div class="card-param"><strong>HR</strong>рентген</div>
+              <div class="card-param"><strong>48ч</strong>срок анализа</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card fade d4">
+        <div class="card-inner">
+          <div class="card-icon">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </div>
+          <div class="card-body">
+            <div class="card-num">// инструмент 02</div>
+            <div class="card-title">Финансовый Тайминг</div>
+            <div class="card-desc">Убытки, сделки, расширения — всё имеет своё время в цикле. Определяю, когда бизнес в уязвимой фазе, а когда — в окне максимального роста.</div>
+            <div class="card-meta">
+              <div class="card-param"><strong>10 лет</strong>горизонт</div>
+              <div class="card-param"><strong>Ци Мэнь</strong>тактика</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card fade d5">
+        <div class="card-inner">
+          <div class="card-icon">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </div>
+          <div class="card-body">
+            <div class="card-num">// инструмент 03</div>
+            <div class="card-title">Личный Код Ресурса</div>
+            <div class="card-desc">Полная карта ресурсов владельца или ключевого лица. Где сила, где слепая зона. На чём строить стратегию — а что обязательно делегировать.</div>
+            <div class="card-meta">
+              <div class="card-param"><strong>Код</strong>ресурса</div>
+              <div class="card-param"><strong>ДНК</strong>стратегия</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ CASE 2026 ══ -->
+<section id="s3">
+  <div class="C tl"></div><div class="C tr"></div>
+  <div style="position:relative;z-index:1;width:100%">
+    <div class="year-bg">2026</div>
+    <div style="position:relative;z-index:1">
+      <div class="slabel fade">// 03 · Кейс · Год Лошади 2026</div>
+      <h2 class="stitle fade d1">Год Огненной<br>Лошади</h2>
+      <p class="sbody fade d2" style="margin-bottom:1.5rem">丙午 · Огонь Ян на Лошади. Год стремительных решений и жёстких развязок. Лошадь не стоит на месте — она либо несёт тебя, либо тебя сбрасывает.</p>
+      <div class="forecast fade d3">
+        <div class="forecast-head">
+          <div class="forecast-glyph">🐴</div>
+          <div class="forecast-meta">
+            <div class="forecast-title">Динамика года</div>
+            <div class="forecast-sub">丙午 · Ци Мэнь анализ · 2026</div>
+          </div>
+        </div>
+        <div class="forecast-text">Стихия года — двойной Огонь. Выжигает всё лишнее. Это год, когда слабые связи рвутся, а слабые бизнесы закрываются. Скорость принятия решений станет главным конкурентным преимуществом. Выигрывает тот, кто знает свой код и действует по нему, а не по инстинкту.</div>
+        <div class="fire-block">
+          <div class="fire-title">⚠  Точка напряжения · Май 2026</div>
+          <div class="fire-text">В мае 2026 активируется конфигурация Огненного столкновения — пересечение циклов Лошади и Крысы создаёт максимальное напряжение в финансах и партнёрствах. Наиболее опасный период для необдуманных сделок и кадровых решений. <strong style="color:var(--gold)">Как обойти:</strong> проверьте личный код до мая и перенесите критические решения на другой период.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ EXPRESS TEST ══ -->
+<section id="s4">
+  <div class="s4-bg"></div>
+  <div class="C tl"></div><div class="C tr"></div>
+  <div class="test-wrap">
+    <div class="slabel fade">// 04 · Экспресс-тест</div>
+    <h2 class="stitle fade d1">Ваш<br>быстрый скан</h2>
+    <p class="sbody fade d2" style="margin-bottom:2rem">Введите имя — система выдаст первичный аналитический профиль. Это первый сигнал. Полная картина — на консультации.</p>
+    <div class="fade d3">
+      <label class="field-label">// введите ваше имя</label>
+      <input class="field-input" type="text" id="nameInput" placeholder="Имя или псевдоним" autocomplete="off" maxlength="40">
+      <label class="field-label">// дата рождения</label>
+      <input class="field-input" type="date" id="dobInput" style="color-scheme:dark;cursor:pointer">
+      <button class="btn-scan" id="scanBtn" onclick="runScan()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        Запустить анализ
+      </button>
+    </div>
+    <div class="report" id="report">
+      <div class="report-head">
+        <div class="r-head-title">// аналитический отчёт</div>
+        <div class="r-head-status">● АКТИВНО</div>
+      </div>
+      <div class="report-body">
+        <div class="r-row" id="rr1"><span class="r-key">Субъект</span><span class="r-val" id="rv1">—</span></div>
+        <div class="r-row" id="rr2"><span class="r-key">Дата рождения</span><span class="r-val" id="rv2">—</span></div>
+        <div class="r-row" id="rr-may" style="border-left:2px solid var(--gold);padding-left:.6rem"><span class="r-key">Точка отчёта</span><span class="r-val" style="color:var(--gold)">МАЙ 2026</span></div>
+        <div class="r-row" id="rr3"><span class="r-key">Индекс Ци</span><span class="r-val" id="rv3">—</span></div>
+        <div class="r-row" id="rr4"><span class="r-key">Доминирующая стихия</span><span class="r-val" id="rv4">—</span></div>
+        <div class="r-row" id="rr5"><span class="r-key">Тип ресурса</span><span class="r-val" id="rv5">—</span></div>
+        <div class="r-row" id="rr6"><span class="r-key">Зона риска · 2026</span><span class="r-val danger" id="rv6">—</span></div>
+        <div class="r-row" id="rr7"><span class="r-key">Окно роста</span><span class="r-val good" id="rv7">—</span></div>
+        <div class="r-row" id="rr8"><span class="r-key">HR-индекс</span><span class="r-val" id="rv8">—</span></div>
+        <div class="r-row" id="rr9"><span class="r-key">Ключевой архетип</span><span class="r-val" id="rv9">—</span></div>
+        <div class="verdict" id="verdict">
+          <strong>// Вердикт системы</strong>
+          <span id="verdictText"></span>
+        </div>
+        <div class="report-hook" id="reportHook">
+          <div class="hook-text">
+            <strong>// следующий шаг</strong>
+            Это поверхность. Полный разбор кода — на бесплатной сессии.
+          </div>
+          <a class="hook-btn" href="https://t.me/kovalfenshui" target="_blank">Записаться →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ FREE CONSULT ══ -->
+<section id="s5">
+  <div class="s5-bg"></div>
+  <div class="C tl"></div><div class="C tr"></div>
+  <div style="position:relative;z-index:1;max-width:520px">
+    <div class="slabel fade">// 05 · Бесплатно</div>
+    <div class="free-badge fade d1">
+      <div class="badge-dot"></div>
+      <div class="badge-txt">Открыто · Ограниченно</div>
+    </div>
+    <h2 class="free-title stitle fade d2">Разбор вашего<br>кода — <em>бесплатно</em></h2>
+    <p class="free-sub sbody fade d3">20 минут. Один вопрос, который вас жжёт прямо сейчас. Без воды, без продаж. Только честный взгляд на вашу ситуацию через систему.</p>
+    <div class="slots-row fade d3">
+      <div class="slots-bar"><div class="slots-fill"></div></div>
+      <div class="slots-txt">Осталось <b id="slotsN">4</b> места в этом месяце</div>
+    </div>
+    <div class="gives fade d4">
+      <div class="give-item">
+        <div class="give-num">01</div>
+        <div class="give-body">
+          <div class="give-title">Экспресс-анализ вашей карты</div>
+          <div class="give-desc">Доминирующая стихия, тип ресурса и главный вызов 2026 года по дате рождения.</div>
+        </div>
+      </div>
+      <div class="give-item">
+        <div class="give-num">02</div>
+        <div class="give-body">
+          <div class="give-title">Ответ на ваш вопрос</div>
+          <div class="give-desc">Бизнес, партнёр, найм или сделка — один вопрос, конкретный ответ с опорой на систему.</div>
+        </div>
+      </div>
+      <div class="give-item">
+        <div class="give-num">03</div>
+        <div class="give-body">
+          <div class="give-title">Точка уязвимости 2026</div>
+          <div class="give-desc">Покажу, какой период года наиболее опасен для вас лично и как пройти его без потерь.</div>
+        </div>
+      </div>
+    </div>
+    <div class="fine-print fade d5">// Без записи · Без предоплаты · Только дата рождения и ваш вопрос</div>
+    <div class="fade d5">
+      <a class="btn-cta-main" href="https://t.me/kovalfenshui" target="_blank">
+        <div class="cta-shine"></div>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        Записаться в Telegram — бесплатно
+      </a>
+      <div class="trust-row">
+        <div class="trust-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          Без давления
+        </div>
+        <div class="trust-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          Голос или текст
+        </div>
+        <div class="trust-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          Конфиденциально
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ CONTACT ══ -->
+<section id="s6">
+  <div class="C tl"></div><div class="C tr"></div>
+  <span class="contact-glyph">戊</span>
+  <h2 class="contact-title">Timing Engine<br><span style="font-size:.5em;font-weight:300;letter-spacing:.2em;color:var(--gold)">天时引擎</span></h2>
+  <p class="contact-sub">Ба-цзы · Ци Мэнь · Фэн-шуй<br>Метафизика как точный инструмент.</p>
+  <a class="btn-tg" href="https://t.me/kovalfenshui" target="_blank">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+    Связаться в Telegram
+  </a>
+  <div class="contact-codes">
+    <div class="code-group"><span class="code-val">戊寅</span><span class="code-key">Янская Земля</span></div>
+    <div class="code-group"><span class="code-val">天时</span><span class="code-key">небесное время</span></div>
+    <div class="code-group"><span class="code-val">七殺</span><span class="code-key">7-й Убийца</span></div>
+  </div>
+  <div class="footer">TIMING ENGINE 天时引擎 · 2026 · ВСЕ ПРАВА ЗАЩИЩЕНЫ</div>
+</section>
+
+<script>
+/* ── IDs ── */
+const SECS = ['s0','s1','s2','s3','s4','s5','s6'];
+const dots = document.querySelectorAll('.dot');
+
+/* ── LOADER ── */
+window.addEventListener('load', () => {
+  const fill = document.getElementById('loadFill');
+  const msg  = document.getElementById('loadMsg');
+  const msgs = ['инициализация протокола...','загрузка матрицы ба-цзы...','синхронизация ци-данных...','доступ получен.'];
+  let i = 0;
+  fill.style.width = '25%';
+  const iv = setInterval(() => {
+    i++;
+    if (i < msgs.length) { msg.textContent = msgs[i]; fill.style.width = (25 + i * 25) + '%'; }
+    if (i >= msgs.length - 1) {
+      clearInterval(iv);
+      setTimeout(() => {
+        document.getElementById('loader').classList.add('done');
+        initObserver();
+      }, 420);
+    }
+  }, 480);
+});
+
+/* ── SCROLL TO ── */
+function scrollTo(i) {
+  document.getElementById(SECS[i]).scrollIntoView({ behavior: 'smooth' });
+}
+
+/* ── NAV DOTS SYNC ── */
+window.addEventListener('scroll', () => {
+  const mid = window.innerHeight / 2;
+  SECS.forEach((id, i) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    if (r.top <= mid && r.bottom > mid) {
+      dots.forEach(d => d.classList.remove('on'));
+      dots[i].classList.add('on');
+    }
+  });
+}, { passive: true });
+
+/* ── INTERSECTION OBSERVER ── */
+function initObserver() {
+  const obs = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+  }, { threshold: 0.1 });
+  document.querySelectorAll('.fade').forEach(el => obs.observe(el));
+  // Contact special
+  const cobs = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+  }, { threshold: 0.15 });
+  document.querySelectorAll('.contact-glyph,.contact-title,.contact-sub,.btn-tg,.contact-codes').forEach(el => cobs.observe(el));
+}
+
+/* ── SLOTS ── */
+const n = sessionStorage.getItem('ks_s') || (Math.floor(Math.random() * 4) + 2);
+sessionStorage.setItem('ks_s', n);
+document.getElementById('slotsN').textContent = n;
+
+/* ── EXPRESS SCAN ── */
+const ELEMS   = ['Металл','Вода','Дерево','Огонь','Земля'];
+const TYPES   = ['Стратег-Командир','Аналитик-Хранитель','Творец-Ресурс','Драйвер-Лидер','Мастер-Архив'];
+const RISKS   = ['HR-уязвимость в Q3','Финансовое давление мая','Кадровая нестабильность','Перегрев личного ресурса','Скрытый саботаж в команде'];
+const GROWTH  = ['Сентябрь — Ноябрь','Июль — Август','Март — Апрель','Январь — Февраль','Октябрь — Декабрь'];
+const ARCHTYP = ['Гора (戊)','Река (壬)','Гром (甲)','Солнце (丙)','Поле (己)'];
+const VERDICTS = [
+  'Первичный скан фиксирует высокий стратегический потенциал. Ваша Ци находится в фазе накопления — это окно для тихого, но масштабного действия. Не тратьте ресурс на видимость. Инвестируйте в систему.',
+  'Доминирование Ян-ресурса. Риск — переоценка краткосрочных возможностей. Сила — в длинной дистанции. Один точечный анализ изменит всю картину принятия решений.',
+  'Система обнаруживает скрытый потенциал, который не задействован. Это не слабость — это нереализованный актив. Одна стратегическая сессия способна изменить вектор движения.',
+];
+
+function hash(s) {
+  let h = 0;
+  for (let c of s) h = (h * 31 + c.charCodeAt(0)) % 1e9;
+  return h;
+}
+
+async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runScan() {
+  const name = document.getElementById('nameInput').value.trim();
+  const dob  = document.getElementById('dobInput').value;
+  if (!name) { document.getElementById('nameInput').focus(); return; }
+
+  const btn = document.getElementById('scanBtn');
+  btn.disabled = true;
+  btn.textContent = 'Сканирование...';
+
+  const sf = document.getElementById('scan-flash');
+  sf.classList.add('go');
+  await sleep(1100);
+  sf.classList.remove('go');
+
+  const h = hash((name + dob).toUpperCase());
+  const qi = (62 + h % 33).toFixed(1);
+  const dobFmt = dob ? new Date(dob).toLocaleDateString('ru-RU', {day:'2-digit',month:'2-digit',year:'numeric'}) : 'не указана';
+
+  document.getElementById('rv1').textContent = name.toUpperCase();
+  document.getElementById('rv2').textContent = dobFmt;
+  document.getElementById('rv3').textContent = qi + ' / 100';
+  document.getElementById('rv4').textContent = ELEMS[h % 5];
+  document.getElementById('rv5').textContent = TYPES[h % 5];
+  document.getElementById('rv6').textContent = RISKS[(h + 1) % 5];
+  document.getElementById('rv7').textContent = GROWTH[(h + 2) % 5];
+  document.getElementById('rv8').textContent = ['A+','A','B+','B','C+'][h % 5];
+  document.getElementById('rv9').textContent = ARCHTYP[h % 5];
+  document.getElementById('verdictText').textContent = VERDICTS[h % 3];
+
+  const rep = document.getElementById('report');
+  rep.classList.add('open');
+  rep.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  const rows = document.querySelectorAll('.r-row');
+  for (let i = 0; i < rows.length; i++) {
+    await sleep(160);
+    rows[i].classList.add('show');
+  }
+  await sleep(280);
+  document.getElementById('verdict').classList.add('show');
+  await sleep(200);
+  document.getElementById('reportHook').classList.add('show');
+
+  btn.disabled = false;
+  btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg> Повторить сканирование`;
+}
+
+document.getElementById('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') runScan(); });
+document.getElementById('dobInput').addEventListener('keydown', e => { if (e.key === 'Enter') runScan(); });
+
+/* ── SWIPE NAV ── */
+let touchY = 0;
+document.addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+document.addEventListener('touchend', e => {
+  const dy = touchY - e.changedTouches[0].clientY;
+  if (Math.abs(dy) < 55) return;
+  let cur = 0;
+  dots.forEach((d, i) => { if (d.classList.contains('on')) cur = i; });
+  if (dy > 0 && cur < SECS.length - 1) scrollTo(cur + 1);
+  if (dy < 0 && cur > 0) scrollTo(cur - 1);
+}, { passive: true });
+</script>
+</body>
+</html>
